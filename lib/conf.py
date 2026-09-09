@@ -207,6 +207,7 @@ interface_component_options = {
 audiobooks_gradio_dir = os.path.abspath(os.path.join('audiobooks','gui','gradio'))
 audiobooks_host_dir = os.path.abspath(os.path.join('audiobooks','gui','host'))
 audiobooks_cli_dir = os.path.abspath(os.path.join('audiobooks','cli'))
+audiobooks_complete_dir = os.path.abspath(os.path.join('audiobooks','Complete'))
 
 # ---------------------------------------------------------------------
 # files and audio supported formats
@@ -227,5 +228,6 @@ default_audio_proc_samplerate = 24000
 default_audio_proc_format = 'flac' # or 'ogg', 'wav' (wav format is ok but limited to process files < 4GB)
 default_output_format = 'm4b'
 default_output_channel = 'mono' # mono or stereo
+default_output_bitrate = '64k' # standard spoken-word bitrate (Audible standard)
 default_output_split = False
 default_output_split_hours = '6' # if the final ouput esceed outpout_split_hours * 2 hours the final file will be splitted by outpout_split_hours + the end if any.

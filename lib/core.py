@@ -1172,6 +1172,81 @@ def get_ebook_title(epubBook:EpubBook, all_docs:list[Any])->str|None:
                 return alt
     return None
 
+def fetch_online_cover(title:str, author:str=None, isbn:str=None, output_path:str=None)->str|None:
+    """Attempt to scrape/download book cover art from Open Library or Google Books."""
+    if not title or not output_path:
+        return None
+    import urllib.parse
+    headers = {'User-Agent': 'ebook2audiobook/1.0 (https://github.com/DrewThomasson/ebook2audiobook)'}
+
+    # 1. Try Open Library by ISBN
+    if isbn:
+        clean_isbn = re.sub(r'[^0-9X]', '', str(isbn).upper())
+        if clean_isbn:
+            try:
+                url = f'https://covers.openlibrary.org/b/isbn/{clean_isbn}-L.jpg?default=false'
+                req = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    data = resp.read()
+                    if len(data) > 1000:
+                        img = Image.open(io.BytesIO(data)).convert('RGB')
+                        img.save(output_path, format='JPEG')
+                        print(f"[cover] Found online cover via Open Library ISBN: {output_path}")
+                        return output_path
+            except Exception:
+                pass
+
+    # 2. Try Open Library Search (Title + Author)
+    try:
+        q = title
+        if author:
+            q += f' {author}'
+        url = f'https://openlibrary.org/search.json?q={urllib.parse.quote(q)}&limit=3'
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            res = json.loads(resp.read().decode('utf-8'))
+            for doc in res.get('docs', []):
+                cover_id = doc.get('cover_i')
+                if cover_id:
+                    c_url = f'https://covers.openlibrary.org/b/id/{cover_id}-L.jpg'
+                    c_req = urllib.request.Request(c_url, headers=headers)
+                    with urllib.request.urlopen(c_req, timeout=6) as c_resp:
+                        data = c_resp.read()
+                        if len(data) > 1000:
+                            img = Image.open(io.BytesIO(data)).convert('RGB')
+                            img.save(output_path, format='JPEG')
+                            print(f"[cover] Found online cover via Open Library search: {output_path}")
+                            return output_path
+    except Exception:
+        pass
+
+    # 3. Fallback: Google Books API
+    try:
+        q = f'intitle:{title}'
+        if author:
+            q += f' inauthor:{author}'
+        url = f'https://www.googleapis.com/books/v1/volumes?q={urllib.parse.quote(q)}&maxResults=3'
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            res = json.loads(resp.read().decode('utf-8'))
+            for item in res.get('items', []):
+                links = item.get('volumeInfo', {}).get('imageLinks', {})
+                img_url = links.get('extraLarge') or links.get('large') or links.get('medium') or links.get('thumbnail')
+                if img_url:
+                    img_url = img_url.replace('&edge=curl', '').replace('http://', 'https://')
+                    c_req = urllib.request.Request(img_url, headers=headers)
+                    with urllib.request.urlopen(c_req, timeout=6) as c_resp:
+                        data = c_resp.read()
+                        if len(data) > 1000:
+                            img = Image.open(io.BytesIO(data)).convert('RGB')
+                            img.save(output_path, format='JPEG')
+                            print(f"[cover] Found online cover via Google Books: {output_path}")
+                            return output_path
+    except Exception:
+        pass
+
+    return None
+
 def get_cover(epubBook:EpubBook, session_id:str)->bool|str:
     try:
         session = context.get_session(session_id)
@@ -1196,7 +1271,37 @@ def get_cover(epubBook:EpubBook, session_id:str)->bool|str:
                     image = image.convert('RGB')
                 image.save(cover_path, format = 'JPEG')
                 return cover_path
-            return True
+
+            # If no embedded cover found in EPUB, scrape online
+            title = None
+            meta_title = epubBook.get_metadata('DC', 'title')
+            if meta_title and len(meta_title) > 0:
+                title = meta_title[0][0]
+            elif session.get('metadata', {}).get('title'):
+                title = session['metadata']['title']
+
+            author = None
+            meta_creator = epubBook.get_metadata('DC', 'creator')
+            if meta_creator and len(meta_creator) > 0:
+                author = meta_creator[0][0]
+            elif session.get('metadata', {}).get('creator'):
+                author = session['metadata']['creator']
+
+            isbn = None
+            meta_id = epubBook.get_metadata('DC', 'identifier')
+            if meta_id:
+                for mid in meta_id:
+                    if 'isbn' in str(mid[1]).lower() or 'isbn' in str(mid[0]).lower():
+                        isbn = mid[0]
+                        break
+
+            if title:
+                print(f"[cover] No embedded cover found. Searching online for '{title}'...")
+                online_cover = fetch_online_cover(title, author=author, isbn=isbn, output_path=cover_path)
+                if online_cover:
+                    return online_cover
+
+            return None
     except Exception as e:
         DependencyError(e)
         return False
@@ -2848,36 +2953,37 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
             input_rate = codec_info[1] if len(codec_info) > 1 else None
             cmd = [shutil.which('ffmpeg'), '-hide_banner', '-nostats', '-hwaccel', 'auto', '-thread_queue_size', '1024', '-i', combined_audio]
             target_codec, target_rate = None, None
-            if session['output_format'] == 'wav':
-                target_codec = 'pcm_s16le'
-                target_rate = '44100'
-                cmd += ['-map', '0:a', '-ar', target_rate, '-sample_fmt', 's16']
-            elif session['output_format'] == 'aac':
-                target_codec = 'aac'
-                target_rate = '44100'
-                cmd += ['-c:a', 'aac', '-b:a', '192k', '-ar', target_rate, '-movflags', '+faststart']
-            elif session['output_format'] == 'flac':
-                target_codec = 'flac'
-                target_rate = '44100'
-                cmd += ['-c:a', 'flac', '-compression_level', '5', '-ar', target_rate]
+            bitrate = session.get("output_bitrate") or default_output_bitrate
+            if session["output_format"] == "wav":
+                target_codec = "pcm_s16le"
+                target_rate = "44100"
+                cmd += ["-map", "0:a", "-ar", target_rate, "-sample_fmt", "s16"]
+            elif session["output_format"] == "aac":
+                target_codec = "aac"
+                target_rate = "44100"
+                cmd += ["-c:a", "aac", "-b:a", bitrate, "-ar", target_rate, "-movflags", "+faststart"]
+            elif session["output_format"] == "flac":
+                target_codec = "flac"
+                target_rate = "44100"
+                cmd += ["-c:a", "flac", "-compression_level", "5", "-ar", target_rate]
             else:
-                cmd += ['-f', 'ffmetadata', '-i', metadata_file, '-map', '0:a']
-                if session['output_format'] in ['m4a', 'm4b', 'mp4', 'mov']:
-                    target_codec = 'aac'
-                    target_rate = '44100'
-                    cmd += ['-c:a', 'aac', '-b:a', '192k', '-ar', target_rate, '-movflags', '+faststart+use_metadata_tags']
-                elif session['output_format'] == 'mp3':
-                    target_codec = 'mp3'
-                    target_rate = '44100'
-                    cmd += ['-c:a', 'libmp3lame', '-b:a', '192k', '-ar', target_rate]
-                elif session['output_format'] == 'webm':
-                    target_codec = 'opus'
-                    target_rate = '48000'
-                    cmd += ['-c:a', 'libopus', '-b:a', '192k', '-ar', target_rate]
-                elif session['output_format'] == 'ogg':
-                    target_codec = 'opus'
-                    target_rate = '48000'
-                    cmd += ['-c:a', 'libopus', '-compression_level', '0', '-b:a', '192k', '-ar', target_rate]
+                cmd += ["-f", "ffmetadata", "-i", metadata_file, "-map", "0:a"]
+                if session["output_format"] in ["m4a", "m4b", "mp4", "mov"]:
+                    target_codec = "aac"
+                    target_rate = "44100"
+                    cmd += ["-c:a", "aac", "-b:a", bitrate, "-ar", target_rate, "-movflags", "+faststart+use_metadata_tags"]
+                elif session["output_format"] == "mp3":
+                    target_codec = "mp3"
+                    target_rate = "44100"
+                    cmd += ["-c:a", "libmp3lame", "-b:a", bitrate, "-ar", target_rate]
+                elif session["output_format"] == "webm":
+                    target_codec = "opus"
+                    target_rate = "48000"
+                    cmd += ["-c:a", "libopus", "-b:a", bitrate, "-ar", target_rate]
+                elif session["output_format"] == "ogg":
+                    target_codec = "opus"
+                    target_rate = "48000"
+                    cmd += ["-c:a", "libopus", "-compression_level", "0", "-b:a", bitrate, "-ar", target_rate]
                 cmd += ['-map_metadata', '1']
             if session['output_channel'] == 'stereo':
                 cmd += ['-ac', '2']
@@ -2910,7 +3016,7 @@ def combine_audio_chapters(session_id:str)->list[str]|None:
                 error = f'{Path(final_file).name} is corrupted or does not exist'
                 print(error)
                 return False
-            if session['output_format'] in ['mp3', 'm4a', 'm4b', 'mp4'] and session['cover'] is not None:
+            if session['output_format'] in ['mp3', 'm4a', 'm4b', 'mp4'] and isinstance(session.get('cover'), str) and os.path.exists(session['cover']):
                 cover_path = session['cover']
                 msg = f'Adding cover {cover_path} into the final audiobook file…'
                 print(msg)
@@ -3619,7 +3725,7 @@ def convert_ebook(args:dict)->tuple:
                                 )
                                 if is_lang_in_tts_engine:
                                     session['cover'] = get_cover(epubBook, session_id)
-                                    if session.get('cover', False):
+                                    if session.get('cover') is not False:
                                         if missing_orig_json:
                                             raw_blocks = get_blocks(session_id, epubBook)
                                             if raw_blocks and session.get('translate_enabled'):
@@ -3759,6 +3865,78 @@ def finalize_audiobook(session_id:str)->tuple:
         if exported_files is None:
             return _fail('combine_audio_chapters() error: exported_files not created!')
         session['audiobook'] = exported_files[-1]
+
+        # Route completed audiobook to audiobooks/Complete/<Title>/
+        try:
+            raw_title = (session.get('metadata') or {}).get('title') or Path(session['ebook']).stem
+            clean_dir_name = get_sanitized(raw_title).replace('_', ' ').strip()
+            if not clean_dir_name:
+                clean_dir_name = Path(session['ebook']).stem
+            target_folder = os.path.join(audiobooks_complete_dir, clean_dir_name)
+            os.makedirs(target_folder, exist_ok=True)
+
+            routed_files = []
+            for fpath in exported_files:
+                if os.path.exists(fpath):
+                    fname = os.path.basename(fpath)
+                    dest_file = os.path.join(target_folder, fname)
+                    if os.path.abspath(fpath) != os.path.abspath(dest_file):
+                        shutil.copy2(fpath, dest_file)
+                    routed_files.append(dest_file)
+                    # Also move/copy corresponding .vtt subtitle file if present
+                    vtt_src = os.path.splitext(fpath)[0] + '.vtt'
+                    if os.path.exists(vtt_src):
+                        shutil.copy2(vtt_src, os.path.join(target_folder, os.path.basename(vtt_src)))
+
+            # Preserve companion source ebook file in the completed folder
+            if session.get('ebook') and os.path.exists(session['ebook']):
+                try:
+                    ebook_dest = os.path.join(target_folder, os.path.basename(session['ebook']))
+                    if os.path.abspath(session['ebook']) != os.path.abspath(ebook_dest):
+                        shutil.copy2(session['ebook'], ebook_dest)
+                        print(f"Companion ebook saved: {ebook_dest}")
+                except Exception as ex_eb:
+                    print(f"Notice: Failed to copy companion ebook: {ex_eb}")
+
+            # Preserve cover image in the completed folder (cover.jpg)
+            try:
+                cover_dest = os.path.join(target_folder, 'cover.jpg')
+                if session.get('cover') and isinstance(session['cover'], str) and os.path.exists(session['cover']):
+                    shutil.copy2(session['cover'], cover_dest)
+                elif session.get('process_dir'):
+                    # Check for any jpg/jpeg in process_dir
+                    for c_cand in os.listdir(session['process_dir']):
+                        if c_cand.lower().endswith(('.jpg', '.jpeg', '.png')):
+                            shutil.copy2(os.path.join(session['process_dir'], c_cand), cover_dest)
+                            break
+            except Exception as ex_cov:
+                print(f"Notice: Failed to copy cover image: {ex_cov}")
+
+            if routed_files:
+                exported_files = routed_files
+                session['audiobook'] = exported_files[-1]
+                print(f"Audiobook moved to: {session['audiobook']}")
+        except Exception as e:
+            print(f"Notice: Failed to copy audiobook to Complete directory: {e}")
+
+        # Cleanse intermediate cache (sentence/chapter audio and intermediate FLAC/WAV files)
+        try:
+            print("Cleansing intermediate audio cache...")
+            if session.get('chapters_dir') and os.path.isdir(session['chapters_dir']):
+                shutil.rmtree(session['chapters_dir'], ignore_errors=True)
+            if session.get('sentences_dir') and os.path.isdir(session['sentences_dir']):
+                shutil.rmtree(session['sentences_dir'], ignore_errors=True)
+            if session.get('process_dir') and os.path.isdir(session['process_dir']):
+                for fname in os.listdir(session['process_dir']):
+                    if fname.endswith(('.flac', '.wav', '.pcm', '.mp3', '.m4a', '.m4b', '.aac')):
+                        try:
+                            os.remove(os.path.join(session['process_dir'], fname))
+                        except OSError:
+                            pass
+            print("Cache cleansing complete.")
+        except Exception as e:
+            print(f"Notice: Cache cleanup failed: {e}")
+
         filename = os.path.basename(session['ebook'])
         count_ebook = 0
         if session['ebook_mode'] == ebook_modes['DIRECTORY']:

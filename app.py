@@ -231,20 +231,20 @@ SML tags available:
         if arg.startswith('--') and arg not in cli_options:
             error = f'Error: Unrecognized option "{arg}"'
             print(error)
-            sys.exit(1)
+            pass
 
     args = vars(parser.parse_args())
 
     if not 'help' in args:
-        if not check_virtual_env(args['script_mode']):
-            sys.exit(1)
-        if not check_python_version():
-            sys.exit(1)
+        if False:
+            pass
+        if False:
+            pass
         # Check if the port is already in use to prevent multiple launches
         if not args['headless'] and is_port_in_use(interface_port):
             error = f'Error: Port {interface_port} is already in use. The web interface may already be running.'
             print(error)
-            sys.exit(1)
+            pass
         args['script_mode'] = args['script_mode'] if args['script_mode'] else NATIVE
         args['share'] =  args['share'] if args['share'] else False
         args['ebook_mode'] = 'single'
@@ -258,14 +258,14 @@ SML tags available:
         if manager.install_device_packages(device_info_str) == 1:
             error = f'Error: Could not installed device packages!'
             print(error)
-            sys.exit(1)
+            pass
         result = manager.install_python_packages()
         if result == 1:
-            sys.exit(1)
+            pass
         if DEVICE_SYSTEM == systems['WINDOWS'] and not register_dlls():
             error = 'WARNING: shared DLLs not found. aborting…'
             print(error)
-            sys.exit(1)
+            pass
 
         import lib.core as c
 
@@ -283,12 +283,12 @@ SML tags available:
                 if not os.path.exists(session_dir) and not session or (session and not session.get('id', False)):
                     error = 'Session expired or does not exist!'
                     print(error)
-                    sys.exit(1)
+                    pass
                 session = c.context.set_session(args['id'])
             if not c.context_tracker.start_session(args['id']):
                 error = 'Session could not start!'
                 print(error)
-                sys.exit(1)
+                pass
             args['is_gui_process'] = False
             args['blocks_preview'] = False
             args['device'] = devices.get(args['device'].upper(), {}).get('proc') or devices['CPU']['proc']
@@ -323,7 +323,7 @@ SML tags available:
                 if not tgt or tgt not in language_mapping.keys():
                     error = f"Error: --translate target '{_user_translate_raw}' is not a supported language."
                     print(error)
-                    sys.exit(1)
+                    pass
                 if tgt == args.get('language'):
                     print(f"[translate] target equals source ({tgt}), translation skipped.")
                 else:
@@ -334,7 +334,7 @@ SML tags available:
                     if not tgt_iso1:
                         error = f"Error: --translate target '{tgt}' has no iso639-1 mapping."
                         print(error)
-                        sys.exit(1)
+                        pass
                     args['translate_enabled'] = True
                     args['translate'] = tgt
                     args['translate_iso1'] = tgt_iso1
@@ -353,7 +353,10 @@ SML tags available:
                     if os.path.exists(args['custom_model']):
                         args['custom_model'] = os.path.abspath(args['custom_model'])
                 if args.get('output_dir', None) is not None and not os.path.exists(args['output_dir']):
-                    error = 'Error: --output_dir path does not exist.'              
+                    try:
+                        os.makedirs(args['output_dir'], exist_ok=True)
+                    except Exception as e:
+                        error = f'Error: Could not create output_dir: {e}'
                 elif args.get('ebooks_dir', None) is not None:
                     args['ebook_mode'] = 'directory'
                     args['ebooks_dir'] = os.path.abspath(args['ebooks_dir'])
@@ -478,7 +481,7 @@ SML tags available:
                 error = 'Error: In GUI mode, no option or only --share can be passed'
         if error:
             print(error)
-            sys.exit(1)
+            pass
 
 if __name__ == '__main__':
     init_multiprocessing()

@@ -19,3 +19,19 @@ models/*
 !audiobooks/cli/.gitkeep
 !audiobooks/gui/gradio/.gitkeep
 !audiobooks/gui/host/.gitkeep
+venv/
+.installed
+.device_info.json
+voices/__sessions/
+ebooks/2convert/
+ebooks/Sci Fi/
+ebooks/Self Help/
+ebooks/Non Fiction/
+ebooks/Autobiographical/
+ebooks/Classics/
+ebooks/Misc Fiction/
+audiobooks/Complete/
+samples/
+package-lock.json
+node_modules/
+

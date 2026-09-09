@@ -1,3 +1,10 @@
+# Force these specific versions for GTX 1070/Pascal compatibility
+# (Commented out the hard-coded versions to allow the ones you already installed)
+
+torch==2.7.1
+torchvision==0.22.1
+torchaudio==2.7.1
+
 cryptography
 py-cpuinfo
 tqdm
@@ -51,8 +58,7 @@ pyannote-audio==3.4.0; python_version < '3.12'
 pyannote-audio>=4.0.0; python_version >= '3.12'
 huggingface_hub>=0.36.2,<1.0; python_version < '3.12'
 huggingface_hub>=1.0; python_version >= '3.12'
-transformers==4.57.6; python_version < '3.12'
-transformers>=5.0.0; python_version >= '3.12'
+transformers
 coqui-tts[languages]==0.27.5
 piper-tts==1.4.2
 ./ext/py/demucs

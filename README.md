@@ -92,6 +92,11 @@ https://github.com/user-attachments/assets/81c4baad-117e-4db5-ac86-efc2b7fea921
 - [Fine Tuned TTS models](#fine-tuned-tts-models)
   - [Collection of Fine-Tuned TTS Models](#fine-tuned-tts-collection)
   - [Train XTTSv2](#fine-tune-your-own-xttsv2-model)
+- [Source Document Preparation & Cleansing Tools](#source-document-preparation--cleansing-tools)
+  - [Converting OCR PDFs (pdf_to_epub.py)](#1-converting-ocrd-pdfs-to-epub-pdf_to_epubpy)
+  - [Sanitizing Existing EPUBs (clean_epub.py)](#2-sanitizing-existing-epubs-clean_epubpy)
+  - [Calibre Structural Formatting Rules](#3-calibre-structural-formatting-rules)
+- [Legacy / Pascal GPU & Environment Setup (GTX 1070 & CUDA 11.8)](#legacy--pascal-gpu--environment-setup-gtx-1070--cuda-118)
 - [Supported eBook Formats](#supported-ebook-formats)
 - [Output Formats](#output-and-process-formats)
 - [Revert to older Version](#reverting-to-older-versions)
@@ -444,11 +449,92 @@ Podman Compose (i.e. cuda 12.8:
 
 For an XTTSv2 custom model a ref audio clip of the voice reference is mandatory:
 
-## Your own Ebook2Audiobook customization
-You are free to modify libs/conf.py to add or remove the settings you wish. If you plan to do it just make
-a copy of the original conf.py so on each ebook2audiobook update you will backup your modified conf.py and put
-back the original one. You must plan the same process for models.py. If you wish to make your own custom model
-as an official ebook2audiobook fine tuned model so please contact us and we'll add it to the presets list.
+## Source Document Preparation & Cleansing Tools
+
+When converting books to audiobooks, raw documents (especially scanned/OCR'd PDFs or unformatted text) often contain hyphenated line-wraps, running headers, repeated page numbers, and massive appendices or bibliographies. Two automated helper scripts are included in `tools/` (with root shortcut scripts) to clean and prepare your books before passing them to the TTS engine.
+
+### 1. Converting OCR'd PDFs to EPUB (`pdf_to_epub.py`)
+
+Extracts text from OCR'd PDFs, de-hyphenates split words across lines (`infor-\nmation` -> `information`), strips repetitive running headers/footers, and strips orphan page numbers. It also detects appendices, bibliographies, and reference sections to prompt you whether to exclude them.
+
+**Usage:**
+```bash
+# Windows shortcut
+pdf2epub.cmd "C:\path\to\scanned_book.pdf"
+
+# Or via Python directly
+python tools/pdf_to_epub.py "C:\path\to\scanned_book.pdf" -o "C:\path\to\cleaned_book.epub"
+```
+
+**Options:**
+- `--drop-appendix`: Automatically exclude Appendix sections without prompting.
+- `--drop-references`: Automatically exclude Bibliography / References / Works Cited.
+- `--drop-notes`: Automatically exclude Endnotes and Chapter Notes.
+- `--drop-index`: Automatically exclude Index sections.
+- `--no-interactive`: Disable interactive terminal prompts.
+- `--no-epub`: Skip Calibre EPUB compilation, leaving clean Markdown.
+
+---
+
+### 2. Sanitizing Existing EPUBs (`clean_epub.py`)
+
+If you already have an EPUB file, this tool strips all non-narrative elements:
+- Strips image tags (`<img>`, `<figure>`, `<svg>`) and deletes embedded image files from the EPUB container to prevent TTS confusion and drastically reduce file size.
+- Cleans orphan page numbers, roman numerals, and formatting bloat.
+- Scans chapter titles and prompts you whether to drop non-essential sections like Appendices, Bibliographies, Acknowledgments, Copyright, or Indexes.
+
+**Usage:**
+```bash
+# Windows shortcut
+clean_epub.cmd "C:\path\to\book.epub"
+
+# Or via Python directly
+python tools/clean_epub.py "C:\path\to\book.epub" -o "C:\path\to\book_cleaned.epub"
+```
+
+**Options:**
+- `--drop-appendix`: Strip appendix sections.
+- `--drop-references`: Strip bibliography / references.
+- `--drop-notes`: Strip chapter notes / endnotes.
+- `--drop-index`: Strip index pages.
+- `--drop-acknowledgments`: Strip acknowledgments.
+- `--drop-copyright`: Strip copyright / legal front matter.
+- `--keep-images`: Retain image files and tags (default is stripped).
+- `--no-interactive`: Run completely headless without prompt confirmations.
+
+---
+
+### 3. Calibre Structural Formatting Rules
+
+When converting markdown or text into EPUB for `ebook2audiobook`, Calibre requires specific settings to guarantee clean chapter splitting and prevent crashes:
+
+1. **`--smarten-punctuation`**: Converts straight quotes (`"`, `'`), double hyphens (`--`), and dots (`...`) into proper typographic punctuation. This prevents the XTTS engine from mispronouncing symbols or inserting unnatural pauses.
+2. **`--flow-size 1000`**: Overrides Calibre's default 260 KB internal file split limit. Without this, large books without explicit breaks will crash Calibre at 67% with a `SplitError`.
+3. **`--page-breaks-before "//*[local-name()='h1' or local-name()='h2' or local-name()='h3']"`**: Tells Calibre to split the EPUB's internal HTML spine on every chapter header (`#`, `##`, `###`). Because `ebook2audiobook` generates audio chapters based on EPUB spine items, this ensures each chapter becomes its own audio chapter.
+
+---
+
+## Legacy / Pascal GPU & Environment Setup (GTX 1070 & CUDA 11.8)
+
+If running on NVIDIA Pascal cards (e.g., GTX 1070, GTX 1080) or older Windows environments:
+
+1. **Python Version Compatibility**:
+   - Python 3.14 (and newer) can cause native C/Rust wheel build failures (such as `pydantic-core` or `spacy`).
+   - Use Python 3.11 (`py -3.11`) or run inside the local `python_env`.
+
+2. **PyTorch with CUDA 11.8 for Pascal**:
+   - Modern PyTorch with CUDA 12/13 drops support for Pascal architecture (`sm_61`), resulting in "CUDA not supported" errors.
+   - Install PyTorch 2.7.1 pinned to CUDA 11.8:
+     ```powershell
+     python -m pip install --force-reinstall torch==2.7.1 torchvision==0.22.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu118
+     ```
+
+3. **Headless Execution Command**:
+   ```powershell
+   .\ebook2audiobook.cmd --headless --device CUDA --ebook "C:\path\to\book.epub" --voice "C:\code\ebook2audiobook\samples\skylar.wav" --output_dir "C:\path\to\output" --tts_engine xtts
+   ```
+
+---
 
 ## Reverting to older Versions
 Releases can be found -> [here](https://github.com/DrewThomasson/ebook2audiobook/releases)
