@@ -531,7 +531,7 @@ If running on NVIDIA Pascal cards (e.g., GTX 1070, GTX 1080) or older Windows en
 
 3. **Headless Execution Command**:
    ```powershell
-   .\ebook2audiobook.cmd --headless --device CUDA --ebook "C:\path\to\book.epub" --voice "C:\code\ebook2audiobook\samples\skylar.wav" --output_dir "C:\path\to\output" --tts_engine xtts
+   .\ebook2audiobook.cmd --headless --device CUDA --ebook "C:\path\to\book.epub" --voice "C:\code\Scripts\ebook2audiobook\samples\skylar.wav" --output_dir "C:\path\to\output" --tts_engine xtts
    ```
 
 ---
